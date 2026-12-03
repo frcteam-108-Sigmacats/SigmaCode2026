@@ -13,14 +13,17 @@ import com.ctre.phoenix6.signals.NeutralModeValue;
 import com.revrobotics.AbsoluteEncoder;
 import com.revrobotics.PersistMode;
 import com.revrobotics.REVLibError;
+import com.revrobotics.RelativeEncoder;
 import com.revrobotics.ResetMode;
 import com.revrobotics.spark.FeedbackSensor;
 import com.revrobotics.spark.SparkBase;
 import com.revrobotics.spark.SparkBase.ControlType;
 import com.revrobotics.spark.SparkClosedLoopController;
+import com.revrobotics.spark.SparkFlex;
 import com.revrobotics.spark.SparkLowLevel.MotorType;
 import com.revrobotics.spark.SparkMax;
 import com.revrobotics.spark.config.SparkBaseConfig.IdleMode;
+import com.revrobotics.spark.config.SparkFlexConfig;
 import com.revrobotics.spark.config.SparkMaxConfig;
 import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.math.filter.Debouncer;
@@ -37,12 +40,14 @@ public class ModuleIOMix implements ModuleIO {
   // The variable that keeps track of the encoder's zero offset
   private final Rotation2d zeroRotation;
   // Instantiates the speed controllers for the module
-  private final TalonFX driveMotor;
+  private final SparkFlex driveMotor;
   private final SparkBase turnMotor;
+
   // Instantiates the Absolute Encoder for the module
+  private final RelativeEncoder driveEncoder;
   private final AbsoluteEncoder turnEncoder;
   // Constructs the velocity voltage controller for the drive motor
-  private final VelocityVoltage velocity = new VelocityVoltage(0);
+  private final SparkClosedLoopController driveController;
   // Constructs the PID Controller for the turn motor
   private final SparkClosedLoopController turnController;
   // Queues to keep track of the timestamp, drive positions, and turn positions for better accuracy
@@ -53,10 +58,6 @@ public class ModuleIOMix implements ModuleIO {
   private final Debouncer driveConnectedDebounce = new Debouncer(0.5);
   private final Debouncer turnConnectedDebounce = new Debouncer(0.5);
   // Constructing the caching for the given information that will be taken from the motors
-  private final StatusSignal<Angle> drivePos;
-  private final StatusSignal<AngularVelocity> driveVel;
-  private final StatusSignal<Voltage> driveVolt;
-  private final StatusSignal<Current> driveCurrent;
 
   public ModuleIOMix(int module) {
     zeroRotation =
@@ -68,7 +69,7 @@ public class ModuleIOMix implements ModuleIO {
           default -> new Rotation2d();
         };
     driveMotor =
-        new TalonFX(
+        new SparkFlex(
             switch (module) {
               case 0 -> frontLeftDriveCanId;
               case 1 -> frontRightDriveCanId;
@@ -76,7 +77,7 @@ public class ModuleIOMix implements ModuleIO {
               case 3 -> backRightDriveCanId;
               default -> 0;
             },
-            new CANBus("PhoenixBus"));
+            MotorType.kBrushless);
     turnMotor =
         new SparkMax(
             switch (module) {
@@ -91,21 +92,16 @@ public class ModuleIOMix implements ModuleIO {
     // and the Abs Enc thats connected to the speed controller
     turnEncoder = turnMotor.getAbsoluteEncoder();
     turnController = turnMotor.getClosedLoopController();
+    driveEncoder = driveMotor.getEncoder();
+    driveController = driveMotor.getClosedLoopController();
     // Drive Motor Configs
-    var driveConfig = new TalonFXConfiguration();
-    driveConfig.MotorOutput.NeutralMode = NeutralModeValue.Coast;
-    driveConfig.CurrentLimits.StatorCurrentLimit = DriveConstants.driveMotorCurrentLimit;
-    driveConfig.Feedback.SensorToMechanismRatio =
-        driveEncoderPositionFactor; // Gear Ratio only, no conversion to RadiansPerSecond
-    driveConfig.Slot0.kP = driveKp;
-    driveConfig.Slot0.kI = 0;
-    driveConfig.Slot0.kD = driveKd;
-    driveConfig.Slot0.kS = driveKs;
-    driveConfig.Slot0.kV = driveKv;
-    driveConfig.Slot0.kA = driveKa;
-    driveConfig.ClosedLoopRamps.VoltageClosedLoopRampPeriod = 0.0;
-    driveMotor.getConfigurator().apply(driveConfig);
-    driveMotor.setPosition(0);
+    var driveConfig = new SparkFlexConfig();
+    driveConfig.idleMode(IdleMode.kBrake);
+    driveConfig.smartCurrentLimit(driveMotorCurrentLimit);
+    driveConfig.closedLoop.feedbackSensor(FeedbackSensor.kPrimaryEncoder);
+    driveConfig.closedLoop.pid(driveKp, 0, driveKd);
+    driveMotor.configure(driveConfig,ResetMode.kResetSafeParameters, PersistMode.kPersistParameters);
+    driveEncoder.setPosition(0);
     // Turn Motor Configurations
     var turnConfig = new SparkMaxConfig();
     turnConfig
@@ -141,32 +137,25 @@ public class ModuleIOMix implements ModuleIO {
         () ->
             turnMotor.configure(
                 turnConfig, ResetMode.kResetSafeParameters, PersistMode.kPersistParameters));
-    // Sets the position of the drive motor update frequency to 250HZ
-    driveMotor.getPosition().setUpdateFrequency(250);
     // Registers the signals for the drive motor position and turn motor position into the odometry
     // thread for faster processing
     timestampQueue = SparkXPhoenixOdometryThread.getInstance().makeTimestampQueue();
     drivePositionQueue =
-        SparkXPhoenixOdometryThread.getInstance().registerSignal(driveMotor.getPosition());
+        SparkXPhoenixOdometryThread.getInstance().registerSignal(driveMotor, driveEncoder::getPosition);
     turnPositionQueue =
         SparkXPhoenixOdometryThread.getInstance()
             .registerSignal(turnMotor, turnEncoder::getPosition);
     // Assigns the cache variables to the motors specific Status Signal data
-    drivePos = driveMotor.getPosition();
-    driveVel = driveMotor.getVelocity();
-    driveVolt = driveMotor.getMotorVoltage();
-    driveCurrent = driveMotor.getStatorCurrent();
   }
 
   @Override
   public void updateInputs(ModuleIOInputs inputs) {
-    BaseStatusSignal.waitForAll(0.0, drivePos, driveVel, driveCurrent, driveVolt);
     sparkStickyFault = false;
-    inputs.drivePositionRad = drivePos.getValueAsDouble() * 2 * Math.PI;
-    inputs.driveVelocityRadPerSec = driveVel.getValueAsDouble() * 2 * Math.PI;
-    inputs.driveAppliedVolts = driveVolt.getValueAsDouble();
-    inputs.driveCurrentAmps = driveCurrent.getValueAsDouble();
-    inputs.driveConnected = driveMotor.isConnected();
+    inputs.drivePositionRad = driveEncoder.getPosition() * 2 * Math.PI;
+    inputs.driveVelocityRadPerSec = driveEncoder.getVelocity() * 2 * Math.PI;
+    inputs.driveAppliedVolts = driveMotor.getAppliedOutput();
+    inputs.driveCurrentAmps = driveMotor.getOutputCurrent();
+    inputs.driveConnected = true;
 
     sparkStickyFault = false;
     ifOk(
@@ -222,7 +211,7 @@ public class ModuleIOMix implements ModuleIO {
 
   @Override
   public void setDriveVelocity(double velocityRadPerSec) {
-    driveMotor.setControl(velocity.withSlot(0).withVelocity(velocityRadPerSec / (2 * Math.PI)));
+   driveController.setSetpoint(velocityRadPerSec, ControlType.kVelocity);
   }
 
   @Override

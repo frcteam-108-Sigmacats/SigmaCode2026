@@ -15,10 +15,7 @@ public class ShooterConstants {
   public static final int turretRotationCanId = 17;
 
   /** TalonFX (Kraken X60) for the left shooter wheel. */
-  public static final int shooterWheelLeftCanId = 15;
-
-  /** TalonFX (Kraken X60) for the right shooter wheel. */
-  public static final int shooterWheelRightCanId = 16;
+  public static final int shooterWheelLeftCanId = 16;
 
   /** SparkMax (Neo 550) for the shooter hood angle. */
   public static final int hoodCanId = 18;
