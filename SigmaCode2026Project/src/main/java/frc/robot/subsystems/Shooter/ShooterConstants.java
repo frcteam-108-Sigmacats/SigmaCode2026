@@ -58,10 +58,10 @@ public class ShooterConstants {
   public static final boolean shooterRightInverted = true;
 
   // Velocity PID / FF (Slot 0 on TalonFX)
-  public static final double shooterKp = 0.9;
+ /*  public static final double shooterKp = 0.9;
   public static final double shooterKd = 0.0;
   public static final double shooterKs = 0.31; // V
-  public static final double shooterKv = 0.08856; // V*s/m
+  public static final double shooterKv = 0.08856; // V*s/m */
 
   // Sim
   public static final double shooterSimKp = 0.5;
