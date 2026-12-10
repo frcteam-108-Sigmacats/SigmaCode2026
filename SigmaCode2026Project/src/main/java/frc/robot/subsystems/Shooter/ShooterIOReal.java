@@ -21,6 +21,7 @@ import com.revrobotics.spark.SparkClosedLoopController;
 import com.revrobotics.spark.SparkFlex;
 import com.revrobotics.spark.SparkLowLevel.MotorType;
 import com.revrobotics.spark.SparkMax;
+import com.revrobotics.spark.config.ClosedLoopConfig;
 import com.revrobotics.spark.config.SparkBaseConfig.IdleMode;
 import com.revrobotics.spark.config.SparkFlexConfig;
 import com.revrobotics.spark.config.SparkMaxConfig;
@@ -83,6 +84,7 @@ public class ShooterIOReal implements ShooterIO {
 
     var turretCfg = new SparkFlexConfig();
     turretCfg
+    
         .inverted(turretInverted)
         .idleMode(IdleMode.kBrake)
         .smartCurrentLimit(turretCurrentLimitAmps)
@@ -109,7 +111,8 @@ public class ShooterIOReal implements ShooterIO {
         .closedLoop
         .feedbackSensor(FeedbackSensor.kPrimaryEncoder)
         .positionWrappingEnabled(false)
-        .pid(turretKp, 0.0, turretKd); // WARNING i DO NOT USE
+        .pid(turretKp, 0.0, turretKd);
+         // WARNING i DO NOT USE
     turretCfg
         .signals
         .primaryEncoderPositionAlwaysOn(true)
@@ -124,6 +127,10 @@ public class ShooterIOReal implements ShooterIO {
         .busVoltagePeriodMs(20)
         .outputCurrentPeriodMs(20);
 
+         var shootyMcShootShoot = new SparkFlexConfig();
+         ClosedLoopConfig closedLoopConfig = new ClosedLoopConfig();
+         closedLoopConfig.pid(1.0, 2.0, 3.0);
+        
     turretMotor.configure(
         turretCfg, ResetMode.kResetSafeParameters, PersistMode.kPersistParameters);
 
@@ -195,11 +202,9 @@ public class ShooterIOReal implements ShooterIO {
     hoodEncoder.setPosition(0.0);
 
     // Caches the data that will constantly be wanting to be grabbed from the Phoenix Components
-    /*shooterLeftVel = shooterLeft.getVelocity();
-    shooterLeftVolt = shooterLeft.getMotorVoltage();
-    shooterLeftCurrent = shooterLeft.getStatorCurrent();*/
-    shooterLeft.getOutputCurrent();
-    shooterLeft.get();
+   // shooterLeftVel = shooterLeft.getVelocity();
+   // shooterLeftVolt = shooterLeft.getMotorVoltage();
+   // shooterLeftCurrent = shooterLeft.getStatorCurrent();
   }
 
   // ── updateInputs ──────────────────────────────────────────────────────────
