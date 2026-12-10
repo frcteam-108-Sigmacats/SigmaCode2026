@@ -28,6 +28,7 @@ import edu.wpi.first.math.filter.Debouncer;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.units.measure.AngularVelocity;
 import edu.wpi.first.units.measure.Current;
+import edu.wpi.first.units.measure.Velocity;
 import edu.wpi.first.units.measure.Voltage;
 
 /**
@@ -54,10 +55,11 @@ public class ShooterIOReal implements ShooterIO {
   // ── Encoders / controllers ────────────────────────────────────────────────
   /** Absolute encoder on the turret output shaft (through-bore). Radians after conversion. */
   private final AbsoluteEncoder turretAbsEncoder;
+  private final RelativeEncoder shooterRelativeEncoder;
 
   /** Internal relative encoder on the turret motor shaft. Seeded from absolute at startup. */
   private final RelativeEncoder turretEncoder;
-
+  private final SparkClosedLoopController shooterController;
   private final SparkClosedLoopController turretController;
   private final VelocityVoltage shooterVelocityReq = new VelocityVoltage(0);
   private final RelativeEncoder hoodEncoder;
@@ -127,21 +129,24 @@ public class ShooterIOReal implements ShooterIO {
 
     // ── Shooter wheels (TalonFX / Kraken X60) ────────────────────────────
     shooterLeft = new SparkFlex(shooterWheelLeftCanId, MotorType.kBrushless);
-    var shooterCfg = new TalonFXConfiguration();
-    shooterCfg.MotorOutput.NeutralMode = NeutralModeValue.Coast;
-    shooterCfg.CurrentLimits.StatorCurrentLimit = shooterCurrentLimitAmps;
-    shooterCfg.Feedback.SensorToMechanismRatio = shooterWheelGearRatio;
-    shooterCfg.Slot0.kP = shooterKp;
+    shooterController = shooterLeft.getClosedLoopController();
+    shooterRelativeEncoder = shooterLeft.getEncoder();
+    var shooterCfg = new SparkFlexConfig();
+
+    shooterCfg.idleMode(IdleMode.kBrake);
+    shooterCfg.smartCurrentLimit(shooterCurrentLimitAmps);
+    shooterCfg.closedLoop.feedbackSensor(FeedbackSensor.kPrimaryEncoder);
+    shooterCfg.closedLoop.pid(shooterKp, 0, shooterKd);
+    /*shooterCfg.Slot0.kP = shooterKp;
     shooterCfg.Slot0.kI = 0.0;
     shooterCfg.Slot0.kD = shooterKd;
     shooterCfg.Slot0.kS = shooterKs;
-    shooterCfg.Slot0.kV = shooterKv;
-
-    shooterCfg.MotorOutput.Inverted = InvertedValue.CounterClockwise_Positive;
-    shooterLeft.configure(turretCfg, ResetMode.kResetSafeParameters, PersistMode.kPersistParameters);
+    shooterCfg.Slot0.kV = shooterKv;*/
     
-    shooterCfg.MotorOutput.Inverted = InvertedValue.Clockwise_Positive;
+    //shooterCfg.MotorOutput.Inverted = InvertedValue.CounterClockwise_Positive;
+    shooterCfg.inverted(turretInverted);
 
+    
     // ── Hood (SparkMax / Neo 550) ──────────────────────────────────────────
     hoodMotor = new SparkMax(hoodCanId, MotorType.kBrushless);
     hoodEncoder = hoodMotor.getEncoder();
@@ -190,22 +195,25 @@ public class ShooterIOReal implements ShooterIO {
     hoodEncoder.setPosition(0.0);
 
     // Caches the data that will constantly be wanting to be grabbed from the Phoenix Components
-    shooterLeftVel = shooterLeft.getVelocity();
+    /*shooterLeftVel = shooterLeft.getVelocity();
     shooterLeftVolt = shooterLeft.getMotorVoltage();
-    shooterLeftCurrent = shooterLeft.getStatorCurrent();
+    shooterLeftCurrent = shooterLeft.getStatorCurrent();*/
+    shooterLeft.getOutputCurrent();
+    shooterLeft.get();
   }
 
   // ── updateInputs ──────────────────────────────────────────────────────────
 
   @Override
   public void updateInputs(ShooterIOInputs inputs) {
-    BaseStatusSignal.refreshAll(
+    /*BaseStatusSignal.refreshAll(
         shooterLeftVel,
         shooterLeftVolt,
         shooterLeftCurrent,
         shooterRightVel,
         shooterRightVolt,
-        shooterRightCurrent);
+        shooterRightCurrent);*/
+        
     inputs.turretConnected =
         turretDebounce.calculate(turretMotor.getLastError() == REVLibError.kOk);
     inputs.turretPosition = Rotation2d.fromRadians(turretEncoder.getPosition());
@@ -214,14 +222,14 @@ public class ShooterIOReal implements ShooterIO {
     inputs.turretCurrentAmps = turretMotor.getOutputCurrent();
 
     // Shooter wheels
-    inputs.shooterLeftConnected = shooterLeft.isConnected();
+    /*inputs.shooterLeftConnected = shooterLeft.isConnected();
     inputs.shooterRightConnected = true;
     inputs.shooterLeftVelocityRPM = shooterLeftVel.getValueAsDouble() * 60;
     inputs.shooterRightVelocityRPM = shooterRightVel.getValueAsDouble() * 60;
     inputs.shooterLeftAppliedVolts = shooterLeftVolt.getValueAsDouble();
     inputs.shooterRightAppliedVolts = shooterRightVolt.getValueAsDouble();
     inputs.shooterLeftCurrentAmps = shooterLeftCurrent.getValueAsDouble();
-    inputs.shooterRightCurrentAmps = shooterRightCurrent.getValueAsDouble();
+    inputs.shooterRightCurrentAmps = shooterRightCurrent.getValueAsDouble();*/
 
     // Hood
     inputs.hoodConnected = hoodDebounce.calculate(hoodMotor.getLastError() == REVLibError.kOk);
@@ -252,7 +260,9 @@ public class ShooterIOReal implements ShooterIO {
 
   @Override
   public void setShooterVelocity(double velocityRotPerMin) {
-    shooterLeft.setControl(shooterVelocityReq.withSlot(0).withVelocity(velocityRotPerMin / 60));
+    //shooterLeft.setControl(shooterVelocityReq.
+    //withSlot(0).withVelocity(velocityRotPerMin / 60));
+    shooterController.setSetpoint(velocityRotPerMin, ControlType.kVelocity);
   }
 
   // ── Hood ──────────────────────────────────────────────────────────────────
